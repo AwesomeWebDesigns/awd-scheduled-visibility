@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       AWD Scheduled Visibility
  * Description:       Hide any element by class, ID or CSS selector during a date window. Beaver Builder and Themer modules matched by class or ID are removed server-side; everything else is hidden with CSS.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -13,7 +13,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_SV_VERSION', '1.0.0' );
+define( 'AWD_SV_VERSION', '1.0.1' );
 define( 'AWD_SV_OPTION', 'awd_sv_rules' );
 define( 'AWD_SV_CRON', 'awd_sv_transition' );
 define( 'AWD_SV_FILE', __FILE__ );
@@ -35,6 +35,7 @@ AWD_SV_Updater::init();
  *   'start'     => 'Y-m-d H:i' or '' (hide from; empty = already started),
  *   'end'       => 'Y-m-d H:i' or '' (show again at; empty = hide indefinitely),
  *   'enabled'   => bool,
+ *   'pages'     => int[] (only on these page IDs; empty = everywhere),
  * ]
  */
 function awd_sv_get_rules() {
@@ -84,7 +85,22 @@ function awd_sv_rule_state( array $rule, DateTimeImmutable $now = null ) {
 	return 'active';
 }
 
-/** Selectors of every rule active right now (cached per request). */
+/**
+ * Whether a rule applies to the page being viewed. Rules with no pages
+ * selected apply everywhere; otherwise only on the selected pages.
+ */
+function awd_sv_rule_matches_page( array $rule ) {
+	$pages = array_filter( array_map( 'intval', (array) ( $rule['pages'] ?? array() ) ) );
+	if ( empty( $pages ) ) {
+		return true;
+	}
+	if ( ! is_singular() && ! is_front_page() ) {
+		return false;
+	}
+	return in_array( (int) get_queried_object_id(), $pages, true );
+}
+
+/** Selectors of every rule active right now on this page (cached per request). */
 function awd_sv_active_selectors() {
 	static $selectors = null;
 	if ( null !== $selectors ) {
@@ -93,7 +109,7 @@ function awd_sv_active_selectors() {
 	$selectors = array();
 	$now       = awd_sv_now();
 	foreach ( awd_sv_get_rules() as $rule ) {
-		if ( 'active' === awd_sv_rule_state( $rule, $now ) ) {
+		if ( 'active' === awd_sv_rule_state( $rule, $now ) && awd_sv_rule_matches_page( $rule ) ) {
 			$selectors = array_merge( $selectors, (array) $rule['selectors'] );
 		}
 	}
@@ -306,6 +322,7 @@ add_action( 'admin_post_awd_sv_save', function () {
 			'start'     => $start ? $start->format( 'Y-m-d H:i' ) : '',
 			'end'       => $end ? $end->format( 'Y-m-d H:i' ) : '',
 			'enabled'   => ! empty( $row['enabled'] ),
+			'pages'     => array_values( array_unique( array_filter( array_map( 'absint', (array) ( $row['pages'] ?? array() ) ) ) ) ),
 		);
 	}
 
@@ -317,12 +334,75 @@ add_action( 'admin_post_awd_sv_save', function () {
 	exit;
 } );
 
+/**
+ * Pages that can be picked in a rule (cached per request).
+ * Post types can be extended with the awd_sv_post_types filter.
+ */
+function awd_sv_page_options() {
+	static $options = null;
+	if ( null !== $options ) {
+		return $options;
+	}
+	$options = array();
+	$posts   = get_posts(
+		array(
+			'post_type'        => apply_filters( 'awd_sv_post_types', array( 'page' ) ),
+			'post_status'      => array( 'publish', 'private', 'draft', 'future' ),
+			'posts_per_page'   => 2000,
+			'orderby'          => 'title',
+			'order'            => 'ASC',
+			'suppress_filters' => false,
+		)
+	);
+	foreach ( $posts as $post ) {
+		$title = '' !== $post->post_title ? $post->post_title : __( '(no title)', 'awd-scheduled-visibility' );
+		if ( 'publish' !== $post->post_status ) {
+			$title .= ' (' . $post->post_status . ')';
+		}
+		$options[ $post->ID ] = array(
+			'title' => $title,
+			'slug'  => $post->post_name,
+		);
+	}
+	return $options;
+}
+
+/** Render the page picker for one rule. */
+function awd_sv_render_page_picker( $name, array $selected ) {
+	$selected = array_map( 'intval', $selected );
+	$options  = awd_sv_page_options();
+
+	// Selected pages first, then the rest alphabetically.
+	$ordered = array();
+	foreach ( $selected as $id ) {
+		if ( isset( $options[ $id ] ) ) {
+			$ordered[ $id ] = $options[ $id ];
+		}
+	}
+	$ordered += $options;
+	?>
+	<div class="awd-sv-pages">
+		<input type="search" class="widefat awd-sv-pages-filter" placeholder="<?php esc_attr_e( 'Filter pages...', 'awd-scheduled-visibility' ); ?>">
+		<div class="awd-sv-pages-list">
+			<?php foreach ( $ordered as $id => $page ) : ?>
+				<label data-search="<?php echo esc_attr( strtolower( $page['title'] . ' ' . $page['slug'] . ' ' . $id ) ); ?>">
+					<input type="checkbox" name="<?php echo esc_attr( $name ); ?>[pages][]" value="<?php echo esc_attr( $id ); ?>" <?php checked( in_array( (int) $id, $selected, true ) ); ?>>
+					<?php echo esc_html( $page['title'] ); ?> <span class="awd-sv-pages-id">#<?php echo esc_html( $id ); ?></span>
+				</label>
+			<?php endforeach; ?>
+		</div>
+		<p class="awd-sv-pages-count description"></p>
+	</div>
+	<?php
+}
+
 /** Render one editable row. */
 function awd_sv_render_row( $i, array $rule = array() ) {
-	$rule  = wp_parse_args( $rule, array( 'label' => '', 'selectors' => array(), 'start' => '', 'end' => '', 'enabled' => true ) );
+	$rule  = wp_parse_args( $rule, array( 'label' => '', 'selectors' => array(), 'start' => '', 'end' => '', 'enabled' => true, 'pages' => array() ) );
 	$start = awd_sv_parse_dt( $rule['start'] );
 	$end   = awd_sv_parse_dt( $rule['end'] );
-	$state = '__INDEX__' === $i ? '' : awd_sv_rule_state( $rule );
+	$blank = '' === $rule['label'] && empty( $rule['selectors'] ) && '' === $rule['start'] && '' === $rule['end'];
+	$state = ( '__INDEX__' === $i || $blank ) ? '' : awd_sv_rule_state( $rule );
 
 	$labels = array(
 		'active'    => __( 'Hidden now', 'awd-scheduled-visibility' ),
@@ -336,6 +416,7 @@ function awd_sv_render_row( $i, array $rule = array() ) {
 	<tr class="awd-sv-row">
 		<td><input type="text" class="widefat" name="<?php echo esc_attr( $name ); ?>[label]" value="<?php echo esc_attr( $rule['label'] ); ?>" placeholder="<?php esc_attr_e( 'e.g. Holiday phone number', 'awd-scheduled-visibility' ); ?>"></td>
 		<td><textarea class="widefat code" rows="3" name="<?php echo esc_attr( $name ); ?>[selectors]" placeholder=".my-class&#10;#my-id"><?php echo esc_textarea( implode( "\n", (array) $rule['selectors'] ) ); ?></textarea></td>
+		<td><?php awd_sv_render_page_picker( $name, (array) $rule['pages'] ); ?></td>
 		<td><input type="datetime-local" name="<?php echo esc_attr( $name ); ?>[start]" value="<?php echo esc_attr( $start ? $start->format( 'Y-m-d\TH:i' ) : '' ); ?>"></td>
 		<td><input type="datetime-local" name="<?php echo esc_attr( $name ); ?>[end]" value="<?php echo esc_attr( $end ? $end->format( 'Y-m-d\TH:i' ) : '' ); ?>"></td>
 		<td style="text-align:center"><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[enabled]" value="1" <?php checked( ! empty( $rule['enabled'] ) ); ?>></td>
@@ -373,7 +454,7 @@ function awd_sv_render_page() {
 			?>
 		</p>
 		<p class="description">
-			<?php esc_html_e( 'One selector per line: .class-name, #element-id, or any CSS selector. In Beaver Builder, put the class in Advanced > HTML Element > Class (or the ID in the ID field); simple .class and #id selectors remove the module from the page HTML, everything else is hidden with CSS. Leave "Hide from" empty to start immediately, and "Show again at" empty to hide indefinitely. Hidden items stay visible while the Beaver Builder editor is open.', 'awd-scheduled-visibility' ); ?>
+			<?php esc_html_e( 'One selector per line: .class-name, #element-id, or any CSS selector. In Beaver Builder, put the class in Advanced > HTML Element > Class (or the ID in the ID field); simple .class and #id selectors remove the module from the page HTML, everything else is hidden with CSS. Pick pages to limit a rule to those pages only; leave Pages empty to apply it on the whole site. Leave "Hide from" empty to start immediately, and "Show again at" empty to hide indefinitely. Hidden items stay visible while the Beaver Builder editor is open.', 'awd-scheduled-visibility' ); ?>
 		</p>
 
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -383,8 +464,9 @@ function awd_sv_render_page() {
 			<table class="widefat striped awd-sv-table">
 				<thead>
 					<tr>
-						<th style="width:18%"><?php esc_html_e( 'Label', 'awd-scheduled-visibility' ); ?></th>
-						<th style="width:26%"><?php esc_html_e( 'Classes / IDs / selectors', 'awd-scheduled-visibility' ); ?></th>
+						<th style="width:14%"><?php esc_html_e( 'Label', 'awd-scheduled-visibility' ); ?></th>
+						<th style="width:20%"><?php esc_html_e( 'Classes / IDs / selectors', 'awd-scheduled-visibility' ); ?></th>
+						<th style="width:22%"><?php esc_html_e( 'Pages (empty = whole site)', 'awd-scheduled-visibility' ); ?></th>
 						<th><?php esc_html_e( 'Hide from', 'awd-scheduled-visibility' ); ?></th>
 						<th><?php esc_html_e( 'Show again at', 'awd-scheduled-visibility' ); ?></th>
 						<th style="width:6%;text-align:center"><?php esc_html_e( 'On', 'awd-scheduled-visibility' ); ?></th>
@@ -425,6 +507,10 @@ function awd_sv_render_page() {
 		.awd-sv-expired { background:#edfaef; color:#1e6a2c; }
 		.awd-sv-invalid { background:#d63638; color:#fff; }
 		.awd-sv-remove { font-size:20px; line-height:1; text-decoration:none; }
+		.awd-sv-pages-list { max-height:150px; overflow-y:auto; border:1px solid #c3c4c7; border-top:0; background:#fff; padding:4px 6px; }
+		.awd-sv-pages-list label { display:block; padding:2px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+		.awd-sv-pages-id { color:#787c82; font-size:11px; }
+		.awd-sv-pages-count { margin:4px 0 0; }
 	</style>
 	<script>
 	( function () {
@@ -432,9 +518,38 @@ function awd_sv_render_page() {
 		var tpl   = document.getElementById( 'awd-sv-template' );
 		var next  = tbody.querySelectorAll( 'tr' ).length + 1000;
 
+		function updateCount( picker ) {
+			var n   = picker.querySelectorAll( 'input[type=checkbox]:checked' ).length;
+			var out = picker.querySelector( '.awd-sv-pages-count' );
+			out.textContent = n ? n + ' page' + ( 1 === n ? '' : 's' ) + ' selected' : 'Whole site';
+		}
+
+		function initPickers( root ) {
+			root.querySelectorAll( '.awd-sv-pages' ).forEach( updateCount );
+		}
+
 		document.getElementById( 'awd-sv-add' ).addEventListener( 'click', function () {
 			tbody.insertAdjacentHTML( 'beforeend', tpl.innerHTML.replace( /__INDEX__/g, String( next++ ) ) );
+			initPickers( tbody.lastElementChild );
 		} );
+
+		tbody.addEventListener( 'input', function ( e ) {
+			if ( ! e.target.classList.contains( 'awd-sv-pages-filter' ) ) {
+				return;
+			}
+			var q = e.target.value.trim().toLowerCase();
+			e.target.closest( '.awd-sv-pages' ).querySelectorAll( 'label' ).forEach( function ( label ) {
+				label.style.display = ! q || label.dataset.search.indexOf( q ) !== -1 ? '' : 'none';
+			} );
+		} );
+
+		tbody.addEventListener( 'change', function ( e ) {
+			if ( e.target.matches( '.awd-sv-pages input[type=checkbox]' ) ) {
+				updateCount( e.target.closest( '.awd-sv-pages' ) );
+			}
+		} );
+
+		initPickers( tbody );
 
 		tbody.addEventListener( 'click', function ( e ) {
 			if ( e.target.classList.contains( 'awd-sv-remove' ) ) {

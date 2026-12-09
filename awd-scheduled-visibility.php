@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       AWD Scheduled Visibility
  * Description:       Hide any element by class, ID or CSS selector during a date window. Beaver Builder and Themer modules matched by class or ID are removed server-side; everything else is hidden with CSS.
- * Version:           1.1.0
+ * Version:           1.2.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -13,12 +13,13 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_SV_VERSION', '1.1.0' );
+define( 'AWD_SV_VERSION', '1.2.0' );
 define( 'AWD_SV_OPTION', 'awd_sv_rules' );
 define( 'AWD_SV_CRON', 'awd_sv_transition' );
 define( 'AWD_SV_FILE', __FILE__ );
 define( 'AWD_SV_DIR', plugin_dir_path( __FILE__ ) );
 
+require_once AWD_SV_DIR . 'includes/awd-digital-menu.php';
 require_once AWD_SV_DIR . 'includes/class-awd-sv-updater.php';
 AWD_SV_Updater::init();
 
@@ -295,9 +296,10 @@ register_deactivation_hook( __FILE__, function () {
  * ---------------------------------------------------------------------- */
 
 add_action( 'admin_menu', function () {
-	add_options_page(
+	add_submenu_page(
+		AWD_DIGITAL_MENU,
 		__( 'AWD Scheduled Visibility', 'awd-scheduled-visibility' ),
-		__( 'AWD Visibility', 'awd-scheduled-visibility' ),
+		__( 'Scheduled Visibility', 'awd-scheduled-visibility' ),
 		'manage_options',
 		'awd-scheduled-visibility',
 		'awd_sv_render_page'
@@ -305,7 +307,7 @@ add_action( 'admin_menu', function () {
 } );
 
 add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), function ( $links ) {
-	array_unshift( $links, '<a href="' . esc_url( admin_url( 'options-general.php?page=awd-scheduled-visibility' ) ) . '">' . esc_html__( 'Settings', 'awd-scheduled-visibility' ) . '</a>' );
+	array_unshift( $links, '<a href="' . esc_url( admin_url( 'admin.php?page=awd-scheduled-visibility' ) ) . '">' . esc_html__( 'Settings', 'awd-scheduled-visibility' ) . '</a>' );
 	return $links;
 } );
 
@@ -325,7 +327,7 @@ add_action( 'admin_post_awd_sv_save', function () {
 	}
 	check_admin_referer( 'awd_sv_save' );
 
-	$redirect = admin_url( 'options-general.php?page=awd-scheduled-visibility' );
+	$redirect = admin_url( 'admin.php?page=awd-scheduled-visibility' );
 
 	if ( isset( $_POST['awd_sv_purge_now'] ) ) {
 		awd_sv_purge_caches();

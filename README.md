@@ -6,7 +6,7 @@ Built by [AWD Digital](https://awddigital.ca/).
 
 ## What it does
 
-- **Rules** under **Settings > AWD Visibility**: a label, one or more selectors (one per line), the pages it applies to (empty = whole site), an optional "Repeat every year" switch for annual windows (they may run past New Year), "Hide from", "Show again at" and an on/off switch, with a status per rule (Hidden now, Scheduled, Expired, Disabled).
+- **Rules** under **AWD Digital > Scheduled Visibility**: a label, one or more selectors (one per line), the pages it applies to (empty = whole site), an optional "Repeat every year" switch for annual windows (they may run past New Year), "Hide from", "Show again at" and an on/off switch, with a status per rule (Hidden now, Scheduled, Expired, Disabled).
 - **Beaver Builder and Themer**: rows, columns and modules matched by a simple `.class` or `#id` are removed from the page HTML (Class or ID field under Advanced > HTML Element, or the default `fl-node-xxxx` ID).
 - **Everything else** is hidden with a `display: none !important` rule in the page head.
 - **Editor-safe**: nothing is hidden while the Beaver Builder editor is open.

@@ -12,7 +12,13 @@
  *   register_post_type( ..., array( 'show_in_menu' => AWD_DIGITAL_MENU ) );
  *
  * Plugins without their own page can still appear on the Overview by adding
- * their main file to the awd_digital_menu_plugins filter.
+ * their main file to the awd_digital_menu_plugins filter. Plugins hidden from
+ * the current user add their main file to awd_digital_menu_hidden, so the
+ * Overview never names them to that user.
+ *
+ * The menu only shows when the current user can open at least one page in it
+ * besides Overview, so a site with only hidden plugins shows no AWD Digital menu
+ * to the client while AWD admins still see it.
  *
  * Keep this file identical in every plugin.
  */
@@ -45,10 +51,23 @@ if ( ! defined( 'AWD_DIGITAL_MENU' ) ) {
 	}
 	add_action( 'admin_menu', 'awd_digital_menu_register', 9 );
 
-	/** Overview first, then the plugins' pages alphabetically. */
+	/** Overview first, then the plugins' pages alphabetically. No visible pages: no menu. */
 	function awd_digital_menu_sort() {
 		global $submenu;
 		if ( empty( $submenu[ AWD_DIGITAL_MENU ] ) ) {
+			remove_menu_page( AWD_DIGITAL_MENU );
+			return;
+		}
+		$visible = false;
+		foreach ( $submenu[ AWD_DIGITAL_MENU ] as $item ) {
+			if ( AWD_DIGITAL_MENU !== $item[2] && current_user_can( $item[1] ) ) {
+				$visible = true;
+				break;
+			}
+		}
+		if ( ! $visible ) {
+			remove_menu_page( AWD_DIGITAL_MENU );
+			unset( $submenu[ AWD_DIGITAL_MENU ] );
 			return;
 		}
 		$first = array();
@@ -103,8 +122,12 @@ if ( ! defined( 'AWD_DIGITAL_MENU' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
 		$extra   = (array) apply_filters( 'awd_digital_menu_plugins', array() );
+		$hidden  = (array) apply_filters( 'awd_digital_menu_hidden', array() );
 		$plugins = array();
 		foreach ( get_plugins() as $file => $data ) {
+			if ( in_array( $file, $hidden, true ) ) {
+				continue;
+			}
 			$ours = preg_match( '/AWD Digital|Awesome Web Designs/i', $data['Author'] ) || in_array( $file, $extra, true );
 			if ( $ours && is_plugin_active( $file ) ) {
 				$plugins[ $file ] = $data;

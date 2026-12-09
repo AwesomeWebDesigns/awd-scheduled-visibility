@@ -2,7 +2,7 @@
 Contributors: awddigital
 Requires at least: 5.8
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPLv2 or later
 
 Hide any element by class, ID or CSS selector during a date window.
@@ -38,6 +38,9 @@ For anything else (e.g. Cloudflare full-page caching), hook into:
 WP-Cron runs on the next visit after the scheduled time. On low-traffic sites, or if WP-Cron is disabled, run a real cron job against wp-cron.php.
 
 == Changelog ==
+
+= 1.2.2 =
+* The AWD Digital menu is hidden when the current user cannot open any page in it, and the Overview no longer names plugins that are hidden from that user.
 
 = 1.2.1 =
 * AWD Digital menu icon is now the AWD Digital favicon.

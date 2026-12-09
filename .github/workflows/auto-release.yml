@@ -1,0 +1,56 @@
+# Publishes a release automatically when the plugin version changes on main.
+# Bump "Version:" in awd-scheduled-visibility.php (and Stable tag in readme.txt),
+# push to main, and this creates tag vX.Y.Z and a release with the zip attached.
+# If that version is already released, nothing happens.
+name: Auto release on version bump
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read plugin version
+        id: version
+        run: |
+          VERSION=$(grep -m1 -E '^\s*\*\s*Version:' awd-scheduled-visibility.php | awk '{print $NF}')
+          STABLE=$(grep -m1 -E '^Stable tag:' readme.txt | awk '{print $NF}')
+          echo "Plugin version: $VERSION | readme.txt stable tag: $STABLE"
+          if [ "$VERSION" != "$STABLE" ]; then
+            echo "::warning::readme.txt Stable tag ($STABLE) does not match the plugin version ($VERSION)."
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if this version is already released
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "Release v${{ steps.version.outputs.version }} already exists, nothing to do."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the plugin zip
+        if: steps.check.outputs.exists == 'false'
+        run: git archive --format=zip --prefix=awd-scheduled-visibility/ -o awd-scheduled-visibility.zip HEAD
+
+      - name: Create the release with the zip attached
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.version.outputs.version }}" awd-scheduled-visibility.zip \
+            --target "$GITHUB_SHA" \
+            --title "v${{ steps.version.outputs.version }}" \
+            --generate-notes

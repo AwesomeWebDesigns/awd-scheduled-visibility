@@ -34,10 +34,10 @@ Sites check this GitHub repository for new versions, which then show up in **Plu
 
 1. Bump the version in `awd-scheduled-visibility.php` (header and `AWD_SV_VERSION`) and the `Stable tag` in `readme.txt`. Add a changelog entry.
 2. Commit and push to `main`.
-3. On GitHub, go to **Releases > Draft a new release**, create the tag `vX.Y.Z` (matching the version) on `main`, and publish.
-4. The **Build release zip** workflow checks that the tag matches the version, builds `awd-scheduled-visibility.zip` and attaches it to the release. Sites see the update within about 12 hours.
 
-Do not mark the release as a pre-release unless you want sites to ignore it.
+That's it. The **Auto release on version bump** workflow sees the new version, creates the `vX.Y.Z` tag and release, and attaches `awd-scheduled-visibility.zip`. Pushes that don't change the version do nothing. Sites see the update within about 12 hours, or right away with "Check for updates".
+
+Manual releases still work: publishing a release from **Releases > Draft a new release** triggers the **Build release zip** workflow, which attaches the zip. Do not mark a release as a pre-release unless you want sites to ignore it.
 
 **Optional `wp-config.php` constants**
 

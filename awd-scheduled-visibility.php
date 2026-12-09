@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       AWD Scheduled Visibility
  * Description:       Hide any element by class, ID or CSS selector during a date window. Beaver Builder and Themer modules matched by class or ID are removed server-side; everything else is hidden with CSS.
- * Version:           1.2.0
+ * Version:           1.2.1
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -13,7 +13,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_SV_VERSION', '1.2.0' );
+define( 'AWD_SV_VERSION', '1.2.1' );
 define( 'AWD_SV_OPTION', 'awd_sv_rules' );
 define( 'AWD_SV_CRON', 'awd_sv_transition' );
 define( 'AWD_SV_FILE', __FILE__ );

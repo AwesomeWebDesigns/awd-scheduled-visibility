@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       AWD Scheduled Visibility
  * Description:       Hide any element by class, ID or CSS selector during a date window. Beaver Builder and Themer modules matched by class or ID are removed server-side; everything else is hidden with CSS.
- * Version:           1.0.1
+ * Version:           1.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -13,7 +13,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_SV_VERSION', '1.0.1' );
+define( 'AWD_SV_VERSION', '1.1.0' );
 define( 'AWD_SV_OPTION', 'awd_sv_rules' );
 define( 'AWD_SV_CRON', 'awd_sv_transition' );
 define( 'AWD_SV_FILE', __FILE__ );
@@ -36,6 +36,8 @@ AWD_SV_Updater::init();
  *   'end'       => 'Y-m-d H:i' or '' (show again at; empty = hide indefinitely),
  *   'enabled'   => bool,
  *   'pages'     => int[] (only on these page IDs; empty = everywhere),
+ *   'yearly'    => bool (repeat every year: only month, day and time count,
+ *                  and the window may wrap past New Year, e.g. Aug 1 to Apr 1),
  * ]
  */
 function awd_sv_get_rules() {
@@ -69,6 +71,22 @@ function awd_sv_rule_state( array $rule, DateTimeImmutable $now = null ) {
 
 	if ( empty( $rule['selectors'] ) ) {
 		return 'invalid';
+	}
+	if ( ! empty( $rule['yearly'] ) ) {
+		if ( ! $start || ! $end ) {
+			return 'invalid';
+		}
+		if ( empty( $rule['enabled'] ) ) {
+			return 'disabled';
+		}
+		$n = $now->format( 'm-d H:i' );
+		$s = $start->format( 'm-d H:i' );
+		$e = $end->format( 'm-d H:i' );
+		if ( $s === $e ) {
+			return 'invalid';
+		}
+		$inside = $s < $e ? ( $n >= $s && $n < $e ) : ( $n >= $s || $n < $e );
+		return $inside ? 'active' : 'waiting';
 	}
 	if ( $start && $end && $end <= $start ) {
 		return 'invalid';
@@ -211,6 +229,12 @@ function awd_sv_reschedule() {
 		}
 		foreach ( array( 'start', 'end' ) as $key ) {
 			$dt = awd_sv_parse_dt( $rule[ $key ] ?? '' );
+			if ( ! $dt ) {
+				continue;
+			}
+			if ( ! empty( $rule['yearly'] ) ) {
+				$dt = awd_sv_next_yearly( $dt );
+			}
 			if ( $dt && $dt->getTimestamp() > time() ) {
 				$times[ $dt->getTimestamp() ] = true;
 			}
@@ -221,6 +245,19 @@ function awd_sv_reschedule() {
 		// Fire a few seconds after the boundary so the new state is in effect.
 		wp_schedule_single_event( $ts + 5, AWD_SV_CRON, array( $ts ) );
 	}
+}
+
+/** Next time a yearly boundary (month, day, time) comes round, from now. */
+function awd_sv_next_yearly( DateTimeImmutable $dt ) {
+	$now = awd_sv_now();
+	for ( $year = (int) $now->format( 'Y' ); $year <= (int) $now->format( 'Y' ) + 4; $year++ ) {
+		$candidate = DateTimeImmutable::createFromFormat( 'Y-m-d H:i', $year . '-' . $dt->format( 'm-d H:i' ), wp_timezone() );
+		// Feb 29 rolls to Mar 1 in non-leap years, which is fine for a boundary.
+		if ( $candidate && $candidate > $now ) {
+			return $candidate;
+		}
+	}
+	return null;
 }
 
 /** Purge common page caches. Add more with the awd_sv_purge_cache action. */
@@ -246,6 +283,7 @@ function awd_sv_purge_caches() {
 }
 
 add_action( AWD_SV_CRON, 'awd_sv_purge_caches' );
+add_action( AWD_SV_CRON, 'awd_sv_reschedule', 20 ); // Queue the next yearly boundaries.
 
 register_activation_hook( __FILE__, 'awd_sv_reschedule' );
 register_deactivation_hook( __FILE__, function () {
@@ -322,6 +360,7 @@ add_action( 'admin_post_awd_sv_save', function () {
 			'start'     => $start ? $start->format( 'Y-m-d H:i' ) : '',
 			'end'       => $end ? $end->format( 'Y-m-d H:i' ) : '',
 			'enabled'   => ! empty( $row['enabled'] ),
+			'yearly'    => ! empty( $row['yearly'] ),
 			'pages'     => array_values( array_unique( array_filter( array_map( 'absint', (array) ( $row['pages'] ?? array() ) ) ) ) ),
 		);
 	}
@@ -398,7 +437,7 @@ function awd_sv_render_page_picker( $name, array $selected ) {
 
 /** Render one editable row. */
 function awd_sv_render_row( $i, array $rule = array() ) {
-	$rule  = wp_parse_args( $rule, array( 'label' => '', 'selectors' => array(), 'start' => '', 'end' => '', 'enabled' => true, 'pages' => array() ) );
+	$rule  = wp_parse_args( $rule, array( 'label' => '', 'selectors' => array(), 'start' => '', 'end' => '', 'enabled' => true, 'pages' => array(), 'yearly' => false ) );
 	$start = awd_sv_parse_dt( $rule['start'] );
 	$end   = awd_sv_parse_dt( $rule['end'] );
 	$blank = '' === $rule['label'] && empty( $rule['selectors'] ) && '' === $rule['start'] && '' === $rule['end'];
@@ -410,6 +449,7 @@ function awd_sv_render_row( $i, array $rule = array() ) {
 		'expired'   => __( 'Expired (visible)', 'awd-scheduled-visibility' ),
 		'disabled'  => __( 'Disabled', 'awd-scheduled-visibility' ),
 		'invalid'   => __( 'Check dates/selectors', 'awd-scheduled-visibility' ),
+		'waiting'   => __( 'Visible now (yearly)', 'awd-scheduled-visibility' ),
 	);
 	$name = 'rules[' . $i . ']';
 	?>
@@ -418,7 +458,9 @@ function awd_sv_render_row( $i, array $rule = array() ) {
 		<td><textarea class="widefat code" rows="3" name="<?php echo esc_attr( $name ); ?>[selectors]" placeholder=".my-class&#10;#my-id"><?php echo esc_textarea( implode( "\n", (array) $rule['selectors'] ) ); ?></textarea></td>
 		<td><?php awd_sv_render_page_picker( $name, (array) $rule['pages'] ); ?></td>
 		<td><input type="datetime-local" name="<?php echo esc_attr( $name ); ?>[start]" value="<?php echo esc_attr( $start ? $start->format( 'Y-m-d\TH:i' ) : '' ); ?>"></td>
-		<td><input type="datetime-local" name="<?php echo esc_attr( $name ); ?>[end]" value="<?php echo esc_attr( $end ? $end->format( 'Y-m-d\TH:i' ) : '' ); ?>"></td>
+		<td><input type="datetime-local" name="<?php echo esc_attr( $name ); ?>[end]" value="<?php echo esc_attr( $end ? $end->format( 'Y-m-d\TH:i' ) : '' ); ?>">
+			<label class="awd-sv-yearly"><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[yearly]" value="1" <?php checked( ! empty( $rule['yearly'] ) ); ?>> <?php esc_html_e( 'Repeat every year', 'awd-scheduled-visibility' ); ?></label>
+		</td>
 		<td style="text-align:center"><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[enabled]" value="1" <?php checked( ! empty( $rule['enabled'] ) ); ?>></td>
 		<td><?php if ( $state ) : ?><span class="awd-sv-state awd-sv-<?php echo esc_attr( $state ); ?>"><?php echo esc_html( $labels[ $state ] ); ?></span><?php endif; ?></td>
 		<td><button type="button" class="button-link-delete awd-sv-remove" aria-label="<?php esc_attr_e( 'Remove rule', 'awd-scheduled-visibility' ); ?>">&times;</button></td>
@@ -454,7 +496,7 @@ function awd_sv_render_page() {
 			?>
 		</p>
 		<p class="description">
-			<?php esc_html_e( 'One selector per line: .class-name, #element-id, or any CSS selector. In Beaver Builder, put the class in Advanced > HTML Element > Class (or the ID in the ID field); simple .class and #id selectors remove the module from the page HTML, everything else is hidden with CSS. Pick pages to limit a rule to those pages only; leave Pages empty to apply it on the whole site. Leave "Hide from" empty to start immediately, and "Show again at" empty to hide indefinitely. Hidden items stay visible while the Beaver Builder editor is open.', 'awd-scheduled-visibility' ); ?>
+			<?php esc_html_e( 'One selector per line: .class-name, #element-id, or any CSS selector. In Beaver Builder, put the class in Advanced > HTML Element > Class (or the ID in the ID field); simple .class and #id selectors remove the module from the page HTML, everything else is hidden with CSS. Pick pages to limit a rule to those pages only; leave Pages empty to apply it on the whole site. Leave "Hide from" empty to start immediately, and "Show again at" empty to hide indefinitely. "Repeat every year" ignores the year and repeats the window annually; it may run past New Year (e.g. hide from Aug 1 to Apr 1 to show something only from April to July). Hidden items stay visible while the Beaver Builder editor is open.', 'awd-scheduled-visibility' ); ?>
 		</p>
 
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -505,6 +547,8 @@ function awd_sv_render_page() {
 		.awd-sv-active { background:#fcf0f1; color:#8a2424; }
 		.awd-sv-scheduled { background:#fcf9e8; color:#6b5300; }
 		.awd-sv-expired { background:#edfaef; color:#1e6a2c; }
+		.awd-sv-waiting { background:#edfaef; color:#1e6a2c; }
+		.awd-sv-yearly { display:block; margin-top:6px; }
 		.awd-sv-invalid { background:#d63638; color:#fff; }
 		.awd-sv-remove { font-size:20px; line-height:1; text-decoration:none; }
 		.awd-sv-pages-list { max-height:150px; overflow-y:auto; border:1px solid #c3c4c7; border-top:0; background:#fff; padding:4px 6px; }

@@ -2,7 +2,7 @@
 Contributors: awddigital
 Requires at least: 5.8
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.1.0
 License: GPLv2 or later
 
 Hide any element by class, ID or CSS selector during a date window.
@@ -14,6 +14,7 @@ Settings > AWD Visibility. Each rule has:
 * Label (for your reference)
 * Selectors, one per line: .class-name, #element-id or any CSS selector
 * Pages: limit the rule to selected pages (empty = whole site)
+* Repeat every year: the window repeats annually and may run past New Year
 * Hide from (empty = starts immediately)
 * Show again at (empty = hidden indefinitely)
 * On/off switch
@@ -37,6 +38,9 @@ For anything else (e.g. Cloudflare full-page caching), hook into:
 WP-Cron runs on the next visit after the scheduled time. On low-traffic sites, or if WP-Cron is disabled, run a real cron job against wp-cron.php.
 
 == Changelog ==
+
+= 1.1.0 =
+* New: "Repeat every year" option for windows that recur annually, including ones that run past New Year.
 
 = 1.0.1 =
 * New: Pages field per rule, to apply a rule only on selected pages.
